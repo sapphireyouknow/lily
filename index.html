@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Белая лилия для Дашки</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: #000000; overflow: hidden; font-family: "SFMono-Regular", Consolas, Menlo, monospace; }
+canvas { display: block; width: 100vw; height: 100vh; }
+.hint { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); color: rgba(242, 240, 236, 0.5); font-size: 12px; letter-spacing: 0.04em; user-select: none; pointer-events: none; transition: opacity 0.6s ease; }
+.hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="hint" id="hint">Пробел / клик — заново · H — скрыть подсказку</div>
+<script>
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const hint = document.getElementById("hint");
+const PHRASE = "Дашка, я тебя люблю • ";
+const DURATION = 15000;
+let width = 0;
+let height = 0;
+let dpr = 1;
+let startTime = performance.now();
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+function drawTextRow(xStart, xEnd, y, fontSize, color, glow, phaseShift) {
+  const span = xEnd - xStart;
+  if (span < 1.8) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(xStart, y - fontSize * 0.72, span, fontSize * 1.44);
+  ctx.clip();
+  ctx.font = "500 " + fontSize + "px SFMono-Regular, Consolas, Menlo, monospace";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = color;
+  if (glow > 0) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = glow;
+  }
+  const unitW = ctx.measureText(PHRASE).width;
+  const offset = ((phaseShift % unitW) + unitW) % unitW;
+  let cursor = xStart - offset;
+  while (cursor < xEnd + unitW) {
+    ctx.fillText(PHRASE, cursor, y);
+    cursor += unitW;
+  }
+  ctx.restore();
+}
+function buildLilyLayers() {
+  const layers = [];
+  const petalCount = 6;
+  for (let p = 0; p < petalCount; p++) {
+    const tier = p % 2;
+    const baseAngle = (p / petalCount) * Math.PI * 2;
+    const rows = 26;
+    for (let r = 0; r < rows; r++) {
+      const t = r / (rows - 1);
+      const spread = tier === 0 ? 136 : 112;
+      const cup = Math.pow(t, 0.82);
+      const reflex = Math.pow(Math.max(0, t - 0.56) / 0.44, 2.15) * (tier === 0 ? 46 : 34);
+      const radius = 8 + cup * spread;
+      const y = 18 - t * (tier === 0 ? 138 : 156) + reflex;
+      const taper = Math.pow(Math.sin(Math.pow(t, 0.72) * Math.PI), 0.85);
+      const wave = 1 + Math.sin(t * Math.PI * 3 + p) * 0.06;
+      const halfWidth = taper * wave * (tier === 0 ? 52 : 43);
+      layers.push({
+        kind: "petal",
+        angle: baseAngle + Math.sin(t * Math.PI) * 0.08,
+        radius: radius,
+        y: y,
+        halfWidth: halfWidth,
+        t: t,
+        tier: tier,
+        shift: p * 43 + r * 11
+      });
+    }
+  }
+  const stamenCount = 6;
+  for (let s = 0; s < stamenCount; s++) {
+    const baseAngle = (s / stamenCount) * Math.PI * 2 + 0.26;
+    const rows = 10;
+    for (let r = 0; r < rows; r++) {
+      const t = r / (rows - 1);
+      const radius = 5 + Math.pow(t, 1.35) * 38;
+      const y = 10 - t * 112 + Math.pow(t, 2.5) * 14;
+      const halfWidth = r === rows - 1 ? 8.5 : 3.2;
+      layers.push({
+        kind: r === rows - 1 ? "anther" : "stamen",
+        angle: baseAngle,
+        radius: radius,
+        y: y,
+        halfWidth: halfWidth,
+        t: t,
+        tier: 0,
+        shift: s * 29 + r * 7
+      });
+    }
+  }
+  const leafCount = 6;
+  for (let l = 0; l < leafCount; l++) {
+    const baseAngle = (l / leafCount) * Math.PI * 2 + 0.28;
+    const rows = 16;
+    for (let r = 0; r < rows; r++) {
+      const t = r / (rows - 1);
+      const radius = 10 + t * 108;
+      const y = 24 + t * 94 + Math.pow(t, 1.85) * 20;
+      const halfWidth = Math.pow(Math.sin(Math.pow(t, 0.65) * Math.PI), 0.9) * 27;
+      layers.push({
+        kind: "leaf",
+        angle: baseAngle,
+        radius: radius,
+        y: y,
+        halfWidth: halfWidth,
+        t: t,
+        tier: 0,
+        shift: l * 47 + r * 9
+      });
+    }
+  }
+  return layers;
+}
+function buildHearts() {
+  const hearts = [];
+  const count = 24;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.24;
+    const dist = 178 + (i % 5) * 38;
+    const y = -135 + ((i * 67) % 270);
+    const size = 13 + (i % 4) * 4.5;
+    hearts.push({ angle: angle, dist: dist, y: y, size: size, speed: 0.32 + (i % 3) * 0.11, phase: i * 19 });
+  }
+  return hearts;
+}
+const lilyLayers = buildLilyLayers();
+const hearts = buildHearts();
+function drawHeartFromText(cx, cy, size, fontSize, alpha, shift) {
+  const rows = 7;
+  for (let i = 0; i < rows; i++) {
+    const v = 1 - (i / (rows - 1)) * 2;
+    let halfW = 0;
+    if (v > 0.25) {
+      const lobe = Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.58) / 0.44, 2)));
+      halfW = size * (0.55 + 0.48 * lobe);
+    } else {
+      const k = Math.max(0, (v + 1) / 1.25);
+      halfW = size * Math.pow(k, 0.85) * 0.98;
+    }
+    const py = cy - v * size * 0.88;
+    const color = "rgba(244, 242, 238, " + alpha.toFixed(3) + ")";
+    drawTextRow(cx - halfW, cx + halfW, py, fontSize, color, 5, shift + i * 7);
+  }
+}
+function easeInOutQuart(x) {
+  return x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) / 2;
+}
+function easeSmooth(x) {
+  return x * x * (3 - 2 * x);
+}
+function render(now) {
+  const elapsed = now - startTime;
+  const raw = Math.min(elapsed / DURATION, 1);
+  const progress = easeInOutQuart(raw);
+  const scale = 0.055 + progress * Math.min(width, height) / 435;
+  const spin = easeSmooth(raw) * Math.PI * 1.45 + Math.max(0, elapsed - DURATION) * 0.00024;
+  const tilt = 0.34 + Math.sin(elapsed * 0.00042) * 0.05;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, width, height);
+  const cx = width * 0.5;
+  const cy = height * 0.52;
+  const fov = 620;
+  const drawQueue = [];
+  for (let idx = 0; idx < lilyLayers.length; idx++) {
+    const item = lilyLayers[idx];
+    const a = item.angle + spin;
+    const x3 = Math.cos(a) * item.radius;
+    const z3 = Math.sin(a) * item.radius;
+    const y3 = item.y * Math.cos(tilt) - z3 * Math.sin(tilt);
+    const zRot = item.y * Math.sin(tilt) + z3 * Math.cos(tilt);
+    const persp = fov / (fov + zRot * scale);
+    const sx = cx + x3 * scale * persp;
+    const sy = cy + y3 * scale * persp;
+    const halfW = item.halfWidth * scale * persp;
+    const depth = Math.max(0.26, Math.min(1, 0.7 - zRot / 250));
+    drawQueue.push({
+      z: zRot,
+      draw: function () {
+        const fontSize = Math.max(3.8, Math.min(9.2, 6.2 * scale * persp));
+        let color;
+        let glow = 5.5 * depth;
+        if (item.kind === "petal") {
+          const core = Math.max(0, 1 - item.t * 2.2);
+          const tierBoost = item.tier === 0 ? 0 : 8;
+          const r = Math.min(255, Math.round(226 + item.t * 26 + tierBoost));
+          const g = Math.min(255, Math.round(224 + item.t * 26 + core * 14 + tierBoost));
+          const b = Math.min(255, Math.round(212 + item.t * 40 - core * 36 + tierBoost));
+          color = "rgba(" + r + ", " + g + ", " + b + ", " + (0.36 + depth * 0.6).toFixed(3) + ")";
+        } else if (item.kind === "stamen") {
+          color = "rgba(232, 236, 198, " + (0.45 + depth * 0.48).toFixed(3) + ")";
+          glow = 4 * depth;
+        } else if (item.kind === "anther") {
+          color = "rgba(238, 196, 118, " + (0.58 + depth * 0.42).toFixed(3) + ")";
+          glow = 7 * depth;
+        } else {
+          const r = Math.round(58 + item.t * 44);
+          const g = Math.round(126 + item.t * 68);
+          const b = Math.round(86 + item.t * 40);
+          color = "rgba(" + r + ", " + g + ", " + b + ", " + (0.4 + depth * 0.52).toFixed(3) + ")";
+        }
+        drawTextRow(sx - halfW, sx + halfW, sy, fontSize, color, glow, item.shift + elapsed * 0.006);
+      }
+    });
+  }
+  const heartReveal = easeSmooth(Math.max(0, Math.min(1, (raw - 0.18) / 0.58)));
+  if (heartReveal > 0.01) {
+    for (let j = 0; j < hearts.length; j++) {
+      const h = hearts[j];
+      const a = h.angle + spin * h.speed;
+      const dist = h.dist * (0.62 + heartReveal * 0.46);
+      const x3 = Math.cos(a) * dist;
+      const z3 = Math.sin(a) * dist;
+      const y3 = h.y + Math.sin(elapsed * 0.0008 + h.phase) * 12;
+      const persp = fov / (fov + z3 * scale);
+      const sx = cx + x3 * scale * persp;
+      const sy = cy + y3 * scale * persp;
+      const size = h.size * scale * persp;
+      const alpha = heartReveal * Math.max(0.18, Math.min(0.78, 0.5 - z3 / 380));
+      drawQueue.push({
+        z: z3,
+        draw: function () {
+          const fSize = Math.max(3.6, Math.min(7.5, 4.7 * scale * persp));
+          drawHeartFromText(sx, sy, size, fSize, alpha, h.phase + elapsed * 0.005);
+        }
+      });
+    }
+  }
+  drawQueue.sort(function (a, b) { return b.z - a.z; });
+  for (let k = 0; k < drawQueue.length; k++) {
+    drawQueue[k].draw();
+  }
+  requestAnimationFrame(render);
+}
+function restart() {
+  startTime = performance.now();
+}
+window.addEventListener("click", restart);
+window.addEventListener("keydown", function (e) {
+  if (e.code === "Space") {
+    e.preventDefault();
+    restart();
+  } else if (e.key.toLowerCase() === "h" || e.key.toLowerCase() === "р") {
+    hint.classList.toggle("hidden");
+  }
+});
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
